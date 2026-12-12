@@ -4,11 +4,20 @@ pub mod enemy_kingdom;
 pub mod military;
 pub mod player;
 pub mod research;
+pub mod save_load;
 pub mod slots;
 pub mod ui;
 pub mod villagers;
 
 use bevy::prelude::*;
+
+#[derive(States, Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AppState {
+    #[default]
+    MainMenu,
+    InGame,
+    Paused,
+}
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum GameUpdateSet {
@@ -24,12 +33,13 @@ pub fn run() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Wildcrown - Prototyp 4".into(),
+                title: "Wildcrown - Prototyp 5".into(),
                 resolution: (1280, 720).into(),
                 ..default()
             }),
             ..default()
         }))
+        .init_state::<AppState>()
         .init_resource::<inventory::Inventory>()
         .init_resource::<player::TouchControls>()
         .init_resource::<player::InteractionPrompt>()
@@ -41,6 +51,11 @@ pub fn run() {
         .init_resource::<research::ResearchState>()
         .init_resource::<research::ResearchNotice>()
         .init_resource::<military::SquadRoster>()
+        .init_resource::<villagers::VillagerSpawnTimer>()
+        .init_resource::<villagers::SpawnSequence>()
+        .init_resource::<save_load::MenuActionQueue>()
+        .init_resource::<save_load::SaveStatus>()
+        .init_resource::<ui::PauseCursorState>()
         .add_systems(
             Startup,
             (
@@ -50,11 +65,22 @@ pub fn run() {
                 player::setup_player,
                 ui::setup_ui,
                 villagers::setup_villager_assets,
+                save_load::refresh_save_status,
             ),
         )
         .add_observer(ui::cycle_villager_job)
         .add_observer(ui::activate_research)
         .add_observer(ui::barracks_action)
+        .add_observer(ui::menu_button_action)
+        .add_systems(
+            OnEnter(AppState::Paused),
+            ui::remember_and_release_cursor,
+        )
+        .add_systems(OnExit(AppState::Paused), ui::restore_game_cursor)
+        .add_systems(
+            OnEnter(AppState::MainMenu),
+            ui::release_cursor_for_menu,
+        )
         .configure_sets(
             Update,
             (
@@ -64,7 +90,8 @@ pub fn run() {
                 GameUpdateSet::MenuInput,
                 GameUpdateSet::Ui,
             )
-                .chain(),
+                .chain()
+                .run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             Update,
@@ -129,6 +156,21 @@ pub fn run() {
                 .chain()
                 .in_set(GameUpdateSet::Ui),
         )
+        .add_systems(
+            Update,
+            ui::pause_shortcut
+                .before(GameUpdateSet::MenuInput)
+                .run_if(in_state(AppState::InGame)),
+        )
+        .add_systems(
+            Update,
+            (
+                save_load::process_save_action,
+                save_load::process_new_or_load_action,
+            )
+                .chain(),
+        )
+        .add_systems(Update, ui::sync_state_panels)
         .run();
 }
 

@@ -26,6 +26,47 @@ jobs:
           }
       - name: Build
         run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Sign Windows executable when a certificate is configured
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+        run: |
+          $hasCertificate = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_PASSWORD)
+          if (-not $hasCertificate -and -not $hasPassword) {
+            Write-Warning "Windows binary is unsigned. Configure a trusted Authenticode certificate to sign releases."
+            exit 0
+          }
+          if (-not $hasCertificate -or -not $hasPassword) {
+            throw "Both Windows signing secrets must be configured."
+          }
+
+          $certificatePath = Join-Path $env:RUNNER_TEMP "wildcrown-signing.pfx"
+          [System.IO.File]::WriteAllBytes(
+            $certificatePath,
+            [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_BASE64)
+          )
+          try {
+            $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
+              Select-Object -First 1
+            if (-not $signtool) {
+              throw "Windows SDK signtool.exe was not found."
+            }
+            $executable = "target/x86_64-pc-windows-msvc/release/wildcrown.exe"
+            & $signtool.FullName sign /fd SHA256 /td SHA256 /tr "http://timestamp.digicert.com" /f $certificatePath /p $env:WINDOWS_SIGNING_CERT_PASSWORD $executable
+            if ($LASTEXITCODE -ne 0) {
+              throw "Authenticode signing failed with exit code $LASTEXITCODE."
+            }
+            & $signtool.FullName verify /pa /v $executable
+            if ($LASTEXITCODE -ne 0) {
+              throw "Authenticode signature verification failed with exit code $LASTEXITCODE."
+            }
+          }
+          finally {
+            Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+          }
       - name: Prepare release asset
         shell: pwsh
         run: Copy-Item target/x86_64-pc-windows-msvc/release/wildcrown.exe wildcrown-windows.exe
@@ -90,6 +131,8 @@ jobs:
           apk_path="$(find target -type f -name '*.apk' -print -quit)"
           test -n "$apk_path"
           cp "$apk_path" wildcrown-android.apk
+      - name: Verify APK signature
+        run: "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose wildcrown-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-build
@@ -104,10 +147,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+      - name: Generate SHA-256 checksums
+        run: |
+          windows_hash="$(sha256sum dist/windows-build/wildcrown-windows.exe | cut -d ' ' -f 1)"
+          android_hash="$(sha256sum dist/android-build/wildcrown-android.apk | cut -d ' ' -f 1)"
+          printf '%s  wildcrown-windows.exe\n%s  wildcrown-android.apk\n' \
+            "$windows_hash" "$android_hash" > dist/SHA256SUMS.txt
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/windows-build/wildcrown-windows.exe
             dist/android-build/wildcrown-android.apk
+            dist/SHA256SUMS.txt
           fail_on_unmatched_files: true

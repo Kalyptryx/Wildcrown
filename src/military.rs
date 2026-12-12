@@ -2,6 +2,7 @@ use bevy::{
     prelude::*,
     window::{CursorGrabMode, CursorOptions},
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
     enemy_kingdom::EnemyGuard,
@@ -16,7 +17,7 @@ const SOLDIER_TARGET_RANGE: f32 = 18.0;
 const PLAYER_ATTACK_RANGE: f32 = 3.0;
 const PLAYER_BASE_DAMAGE: f32 = 30.0;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WeaponTier {
     #[default]
     None,
@@ -50,7 +51,7 @@ impl WeaponTier {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArmorTier {
     #[default]
     None,
@@ -84,7 +85,7 @@ impl ArmorTier {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SquadState {
     #[default]
     IdleAtBarracks,
@@ -104,7 +105,7 @@ impl SquadState {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct CombatStats {
     pub hp: f32,
     pub training_level: u8,
@@ -161,7 +162,7 @@ impl CombatStats {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct PlayerCombat {
     pub hp: f32,
-    attack_cooldown: f32,
+    pub(crate) attack_cooldown: f32,
 }
 
 impl Default for PlayerCombat {

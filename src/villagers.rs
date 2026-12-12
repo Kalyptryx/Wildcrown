@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::military::CombatStats;
 use crate::slots::{BuildSlot, BuildSlotState, BuildingType, Storage};
@@ -6,7 +7,7 @@ use crate::slots::{BuildSlot, BuildSlotState, BuildingType, Storage};
 const VILLAGER_SPEED: f32 = 1.5;
 const VILLAGER_HEIGHT: f32 = 0.68;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Job {
     #[default]
     Unemployed,
@@ -37,7 +38,7 @@ impl Job {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VillagerStatus {
     #[default]
     Satisfied,
@@ -70,16 +71,25 @@ pub struct Villager {
 
 #[derive(Resource)]
 pub struct VillagerAssets {
-    capsule: Handle<Mesh>,
-    unemployed: Handle<StandardMaterial>,
-    farmer: Handle<StandardMaterial>,
-    lumberjack: Handle<StandardMaterial>,
-    blacksmith: Handle<StandardMaterial>,
-    soldier: Handle<StandardMaterial>,
+    pub(crate) capsule: Handle<Mesh>,
+    pub(crate) unemployed: Handle<StandardMaterial>,
+    pub(crate) farmer: Handle<StandardMaterial>,
+    pub(crate) lumberjack: Handle<StandardMaterial>,
+    pub(crate) blacksmith: Handle<StandardMaterial>,
+    pub(crate) soldier: Handle<StandardMaterial>,
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct SpawnSequence(u64);
+pub(crate) struct SpawnSequence(pub(crate) u64);
+
+#[derive(Resource)]
+pub(crate) struct VillagerSpawnTimer(pub(crate) Timer);
+
+impl Default for VillagerSpawnTimer {
+    fn default() -> Self {
+        Self(Timer::from_seconds(15.0, TimerMode::Repeating))
+    }
+}
 
 pub fn setup_villager_assets(
     mut commands: Commands,
@@ -94,13 +104,12 @@ pub fn setup_villager_assets(
         blacksmith: materials.add(Color::srgb(0.42, 0.48, 0.58)),
         soldier: materials.add(Color::srgb(0.62, 0.18, 0.22)),
     });
-    commands.init_resource::<SpawnSequence>();
 }
 
 /// Adds one villager every 15 seconds while housing and food requirements are met.
 pub(crate) fn spawn_villagers(
     time: Res<Time>,
-    mut timer: Local<Option<Timer>>,
+    mut timer: ResMut<VillagerSpawnTimer>,
     mut sequence: ResMut<SpawnSequence>,
     mut commands: Commands,
     mut inventory: ResMut<crate::inventory::Inventory>,
@@ -108,9 +117,8 @@ pub(crate) fn spawn_villagers(
     slots: Query<(&Transform, &BuildSlot), Without<Villager>>,
     villagers: Query<Entity, With<Villager>>,
 ) {
-    let timer = timer.get_or_insert_with(|| Timer::from_seconds(15.0, TimerMode::Repeating));
-    timer.tick(time.delta());
-    if !timer.just_finished() || inventory.food < 10 {
+    timer.0.tick(time.delta());
+    if !timer.0.just_finished() || inventory.food < 10 {
         return;
     }
 

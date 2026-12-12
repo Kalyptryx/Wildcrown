@@ -1,9 +1,10 @@
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::inventory::ResourceType;
 use crate::research::BlueprintId;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuildingType {
     Hut,
     Farm,
@@ -58,7 +59,7 @@ impl BuildingType {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuildSlotState {
     Blocked {
         resource_type: ResourceType,
@@ -74,6 +75,9 @@ pub enum BuildSlotState {
 pub struct BuildSlot {
     pub state: BuildSlotState,
 }
+
+#[derive(Component)]
+pub(crate) struct SlotIndex(pub(crate) u32);
 
 #[derive(Component)]
 pub(crate) struct SlotVisuals {
@@ -181,6 +185,7 @@ pub fn setup_world(
                         hits_remaining: 2,
                     },
                 },
+                SlotIndex(index as u32),
             ))
             .id();
 

@@ -29,13 +29,13 @@ pub(crate) struct Player;
 
 #[derive(Component, Default)]
 pub(crate) struct PlayerMotion {
-    vertical_speed: f32,
+    pub(crate) vertical_speed: f32,
 }
 
 #[derive(Component, Default)]
 pub(crate) struct PlayerLook {
-    yaw: f32,
-    pitch: f32,
+    pub(crate) yaw: f32,
+    pub(crate) pitch: f32,
 }
 
 /// Input values collected from the Android touch zones.
@@ -183,10 +183,6 @@ pub(crate) fn control_player(
         if mouse_buttons.just_pressed(MouseButton::Left) {
             cursor.visible = false;
             cursor.grab_mode = CursorGrabMode::Locked;
-        }
-        if keyboard.just_pressed(KeyCode::Escape) {
-            cursor.visible = true;
-            cursor.grab_mode = CursorGrabMode::None;
         }
         cursor.grab_mode == CursorGrabMode::Locked
     } else {

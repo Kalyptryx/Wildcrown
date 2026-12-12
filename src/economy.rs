@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     enemy_kingdom::{EnemyGuard, EnemyOutpost},
@@ -12,14 +13,14 @@ pub const DAY_LENGTH_SECONDS: f32 = 60.0;
 const DAYLIGHT_SECONDS: f32 = 30.0;
 const PRODUCTION_INTERVAL_SECONDS: f32 = 10.0;
 
-#[derive(Resource, Debug)]
+#[derive(Resource, Clone, Debug, Serialize, Deserialize)]
 pub struct DayNightCycle {
     pub day: u32,
     pub elapsed_seconds: f32,
     pub is_day: bool,
-    production_elapsed: f32,
-    blacksmith_intervals: u32,
-    stone_mine_elapsed: f32,
+    pub(crate) production_elapsed: f32,
+    pub(crate) blacksmith_intervals: u32,
+    pub(crate) stone_mine_elapsed: f32,
 }
 
 impl Default for DayNightCycle {

@@ -1,14 +1,15 @@
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 /// Materials awarded when a blocked building plot is cleared.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResourceType {
     Wood,
     Stone,
 }
 
 /// Shared village stock used for construction and daily upkeep.
-#[derive(Resource, Debug)]
+#[derive(Resource, Debug, Serialize, Deserialize)]
 pub struct Inventory {
     pub wood: u32,
     pub stone: u32,

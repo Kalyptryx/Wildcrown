@@ -1,6 +1,7 @@
-# Wildcrown – Prototyp 4
+# Wildcrown – Prototyp 5
 
-Ein 3D-First-Person-Dorf-, Erkundungs- und Militärprototyp mit Bevy 0.20.1.
+Ein 3D-First-Person-Dorf-, Erkundungs- und Militärprototyp mit Hauptmenü,
+Pause- und Speicherfunktion auf Basis von Bevy 0.20.1.
 Szene, Einwohner, Hindernisse, Gebäude, Fragmente und Gegner werden prozedural
 erzeugt; externe Assets oder zusätzliche Physik-Plugins sind nicht erforderlich.
 
@@ -17,12 +18,14 @@ erzeugt; externe Assets oder zusätzliche Physik-Plugins sind nicht erforderlich
 - `src/military.rs` – Kampfwerte, Ausrüstung, Truppbefehle und Nahkampf
 - `src/enemy_kingdom.rs` – feindliche Wachen, Außenposten, Eroberung und Belohnung
 - `src/ui.rs` – Ressourcen-/Tagesanzeige, Bau-, Job-, Forschungs- und Kasernenmenüs
+- `src/save_load.rs` – Spielzustände, JSON-Spielstände und Wiederherstellung der Welt
 - `.github/workflows/release.yml` – Windows- und Android-Builds bei Tags
 - `docs/index.html` – GitHub-Pages-Downloadseite
 
-`src/main.rs` ruft `wildcrown::run()` auf. Diese Funktion in `src/lib.rs`
-registriert Ressourcen, Startsysteme und Update-Systeme in einer geordneten
-Kette. Für Einwohner müssen zuerst Hütten gebaut werden; je Hütte ist Platz
+`src/main.rs` ruft `wildcrown::run()` auf. Das Spiel startet im Hauptmenü.
+`src/lib.rs` registriert die Zustände `MainMenu`, `InGame` und `Paused`;
+Simulation und Wirtschaft laufen ausschließlich in `InGame`. Für Einwohner
+müssen zuerst Hütten gebaut werden; je Hütte ist Platz
 für zwei Einwohner. Neue Einwohner ziehen bei mindestens 10 Nahrung alle
 15 Sekunden ein und verbrauchen diese 10 Nahrung beim Einzug.
 
@@ -35,8 +38,10 @@ Visual-C++-Buildtools (MSVC und Windows SDK). Im Projektverzeichnis:
 cargo run
 ```
 
-Klicke ins Spielfenster, um die Maus zu sperren. WASD bewegt, Leertaste springt,
-Mausbewegung schaut umher und Esc entsperrt die Maus. Hindernisse benötigen zwei
+Wähle im Hauptmenü „Neues Spiel“. Klicke ins Spielfenster, um die Maus zu
+sperren. WASD bewegt, Leertaste springt und Mausbewegung schaut umher. Esc
+öffnet das Pause-Menü; dort kann der Spielstand gespeichert oder geladen werden.
+Hindernisse benötigen zwei
 Interaktionen und geben anschließend fünf Einheiten des passenden Materials.
 Leere Bauplätze öffnen mit E das Baumenü: 1 Hütte, 2 Bauernhof, 3
 Holzfällerlager und 4 Proviant- & Schatzlager. Nach der Forschung erscheinen
@@ -94,7 +99,23 @@ cargo apk build --lib --release --target aarch64-linux-android
 Auf Android bewegt ein Finger auf der linken Bildschirmhälfte, ein Fingerzug
 rechts schaut umher. Unten rechts liegen die Aktions- und Sprungzonen; die
 Baumenü-Auswahl erfolgt durch Tippen auf die horizontale Auswahlposition des
-Gebäudes.
+Gebäudes. Die Pause-Schaltfläche befindet sich oben rechts.
+
+## Speichern und Laden
+
+„Spiel speichern“ schreibt den vollständigen Spielstand als JSON in den
+App-Datenordner unter `Wildcrown/savegame.json` (unter Windows typischerweise
+`%LOCALAPPDATA%\Wildcrown\savegame.json`; auf Android in den verfügbaren
+App-Datenpfad). Das Hauptmenü zeigt „Spiel laden“ erst an, wenn eine Datei
+vorhanden ist. Speicher- und Ladefehler erscheinen im Menü und im Log.
+
+Schnelltest: „Neues Spiel“ starten, Ressourcen sammeln oder ein Gebäude bauen,
+über Esc pausieren und speichern. Danach „Zurück zum Hauptmenü“ wählen, „Spiel
+laden“ starten und prüfen, dass Position, Ressourcen, Gebäude und Tageszeit
+wiederhergestellt wurden.
+
+Für JSON-Spielstände verwendet `Cargo.toml` die Crates `serde` (mit
+`derive`), `serde_json` und `dirs` für den plattformabhängigen Speicherpfad.
 
 ## GitHub und Releases
 
@@ -127,4 +148,23 @@ zuerst deinstalliert werden.
 
 Aktiviere GitHub Pages in den Repository-Einstellungen mit dem Branch `main`
 und dem Ordner `/docs`. Die Downloadseite liest die Assets des neuesten Releases
-über die GitHub-API.
+über die GitHub-API. Sie ist zusätzlich als installierbare PWA eingerichtet:
+Auf Android kann sie über das Installieren-Menü des Browsers oder „Zum
+Startbildschirm“ hinzugefügt werden. Das installiert nur die Download-Webseite,
+nicht das native 3D-Spiel; dafür bleibt die APK erforderlich.
+
+## Sicherheit und Signaturen
+
+Release-Dateien können von Windows SmartScreen oder Android Play Protect als
+unbekannt eingestuft werden. Die Website kann solche Warnungen nicht abschalten.
+Die APK wird im Workflow signiert; für fortlaufende Updates muss ein dauerhaftes
+Keystore-Paar als `ANDROID_RELEASE_KEYSTORE_BASE64` und
+`ANDROID_RELEASE_KEYSTORE_PASSWORD` in den Repository-Secrets hinterlegt sein.
+Ohne dieses Paar verwendet der Workflow einen temporären Schlüssel.
+
+Die Windows-EXE wird nur dann mit Authenticode signiert, wenn ein gültiges,
+vertrauenswürdiges Code-Signing-Zertifikat als `WINDOWS_SIGNING_CERT_BASE64`
+(PFX-Datei Base64-kodiert) und `WINDOWS_SIGNING_CERT_PASSWORD` hinterlegt ist.
+Ein selbstsigniertes Zertifikat beseitigt SmartScreen-Warnungen nicht. Neue
+Releases enthalten außerdem SHA-256-Prüfsummen; diese belegen die Integrität
+der heruntergeladenen Datei, aber nicht die Identität des Herausgebers.

@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum BlueprintId {
     Blacksmith,
     Barracks,
@@ -25,14 +26,14 @@ impl BlueprintId {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct BlueprintProgress {
     pub collected_shards: u32,
     pub required_shards: u32,
     pub unlocked: bool,
 }
 
-#[derive(Resource, Debug)]
+#[derive(Resource, Clone, Debug, Serialize, Deserialize)]
 pub struct ResearchState {
     pub blueprints: BTreeMap<BlueprintId, BlueprintProgress>,
 }
@@ -88,6 +89,12 @@ pub struct FragmentPickup {
     pub blueprint: BlueprintId,
 }
 
+#[derive(Resource, Clone)]
+pub(crate) struct FragmentAssets {
+    pub(crate) mesh: Handle<Mesh>,
+    pub(crate) materials: BTreeMap<BlueprintId, Handle<StandardMaterial>>,
+}
+
 #[derive(Component)]
 pub(crate) struct FragmentAnimation {
     base_height: f32,
@@ -140,21 +147,46 @@ pub fn setup_fragments(
         })
         .collect();
 
+    let assets = FragmentAssets {
+        mesh: mesh.clone(),
+        materials: materials.clone(),
+    };
+    commands.insert_resource(assets.clone());
+
     for (index, (blueprint, position)) in placements.into_iter().enumerate() {
-        if let Some(material) = materials.get(&blueprint) {
-            commands.spawn((
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                Transform::from_translation(position)
-                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_4)),
-                FragmentPickup { blueprint },
-                FragmentAnimation {
-                    base_height: position.y,
-                    phase: index as f32 * 0.8,
-                },
-            ));
-        }
+        spawn_fragment(
+            &mut commands,
+            &assets,
+            blueprint,
+            position,
+            Quat::from_rotation_x(std::f32::consts::FRAC_PI_4),
+            index as f32 * 0.8,
+        );
     }
+}
+
+pub(crate) fn spawn_fragment(
+    commands: &mut Commands,
+    assets: &FragmentAssets,
+    blueprint: BlueprintId,
+    position: Vec3,
+    rotation: Quat,
+    phase: f32,
+) {
+    let Some(material) = assets.materials.get(&blueprint) else {
+        bevy::log::error!("Kein Fragment-Material für Bauplan {}.", blueprint.label());
+        return;
+    };
+    commands.spawn((
+        Mesh3d(assets.mesh.clone()),
+        MeshMaterial3d(material.clone()),
+        Transform::from_translation(position).with_rotation(rotation),
+        FragmentPickup { blueprint },
+        FragmentAnimation {
+            base_height: position.y,
+            phase,
+        },
+    ));
 }
 
 pub(crate) fn animate_fragments(

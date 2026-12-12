@@ -4,7 +4,13 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101510">
-    <title>Wildcrown – Prototyp 1</title>
+    <meta name="description" content="Wildcrown – Download und Installation für Windows und Android.">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Wildcrown">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./icons/icon-192.png" type="image/png">
+    <link rel="apple-touch-icon" href="./icons/icon-192.png">
+    <title>Wildcrown – Download</title>
     <style>
       :root {
         color-scheme: dark;
@@ -93,6 +99,76 @@
         opacity: 0.5;
       }
 
+      .install-menu {
+        position: relative;
+        display: inline-block;
+        margin: 0.25rem 0 1rem;
+      }
+
+      .install-menu summary {
+        cursor: pointer;
+        color: #dcebd3;
+        font-weight: 700;
+      }
+
+      .install-options {
+        position: absolute;
+        z-index: 1;
+        top: calc(100% + 0.65rem);
+        left: 0;
+        width: min(82vw, 360px);
+        padding: 1rem;
+        border: 1px solid #536751;
+        border-radius: 12px;
+        background: #19231a;
+        box-shadow: 0 14px 36px rgb(0 0 0 / 40%);
+      }
+
+      .install-options p,
+      .security-note {
+        margin: 0.75rem 0 0;
+        font-size: 0.9rem;
+      }
+
+      .install-options button {
+        min-height: 44px;
+        padding: 0 1rem;
+        border: 1px solid #6f9d5b;
+        border-radius: 10px;
+        background: #8dbd70;
+        color: #11180f;
+        font: inherit;
+        font-weight: 750;
+        cursor: pointer;
+      }
+
+      .install-options a,
+      .security-note a {
+        color: #b8d99d;
+      }
+
+      .install-options a[aria-disabled="true"] {
+        opacity: 0.5;
+        pointer-events: none;
+      }
+
+      .security-note {
+        padding: 1rem;
+        border-left: 3px solid #a9c88e;
+        background: rgb(255 255 255 / 4%);
+      }
+
+      .hashes {
+        margin-top: 1rem;
+        color: #aeb9a8;
+        font-size: 0.8rem;
+        overflow-wrap: anywhere;
+      }
+
+      .hashes code {
+        color: #dcebd3;
+      }
+
       #release-status {
         min-height: 1.5em;
         color: #9eaa98;
@@ -120,7 +196,32 @@
         <a class="download" id="windows-download" aria-disabled="true">Windows (.exe)</a>
         <a class="download secondary" id="android-download" aria-disabled="true">Android (.apk)</a>
       </div>
+      <details class="install-menu">
+        <summary>Installieren / Zum Startbildschirm</summary>
+        <div class="install-options">
+          <button id="install-web" type="button" hidden>Download-Seite installieren</button>
+          <p id="install-help">
+            Android/Chrome: Browser-Menü ⋮ „Installieren“ oder „Zum Startbildschirm“.
+            iPhone/Safari: Teilen → „Zum Home-Bildschirm“.
+            Dadurch wird diese Download-Seite als Web-App verknüpft; das installiert
+            nicht das native Spiel.
+          </p>
+          <p><a id="install-apk" aria-disabled="true">APK herunterladen (danach öffnen zum Installieren)</a></p>
+        </div>
+      </details>
       <div id="release-status" role="status" aria-live="polite">Suche nach dem neuesten Release …</div>
+      <details class="hashes">
+        <summary>Download-Prüfsummen (SHA-256)</summary>
+        <p>Windows: <code id="windows-hash">wird geladen …</code></p>
+        <p>Android: <code id="android-hash">wird geladen …</code></p>
+        <p>Prüfsummen bestätigen die Dateiintegrität, aber nicht die Identität des Herausgebers.</p>
+      </details>
+      <p class="security-note">
+        Windows kann bei nicht signierten Programmen eine SmartScreen-Warnung anzeigen.
+        Android kann bei APKs außerhalb des Play Stores eine Sicherheitsabfrage zeigen.
+        Installiere Dateien nur, wenn du dem Herausgeber vertraust, und vergleiche bei Bedarf
+        die SHA-256-Prüfsumme.
+      </p>
       <footer>
         <a href="https://github.com/Kalyptryx/Wildcrown">Quellcode auf GitHub</a>
       </footer>
@@ -131,6 +232,10 @@
       const buttons = [
         ["windows-download", "wildcrown-windows.exe"],
         ["android-download", "wildcrown-android.apk"]
+      ];
+      const hashes = [
+        ["windows-hash", "wildcrown-windows.exe"],
+        ["android-hash", "wildcrown-android.apk"]
       ];
 
       fetch(releaseApi, { headers: { Accept: "application/vnd.github+json" } })
@@ -151,13 +256,51 @@
             button.setAttribute("aria-disabled", "false");
             button.setAttribute("download", "");
           }
+          for (const [id, filename] of hashes) {
+            const asset = release.assets.find(item => item.name === filename);
+            document.getElementById(id).textContent =
+              asset?.digest?.startsWith("sha256:")
+                ? asset.digest.slice("sha256:".length)
+                : "Für dieses Release nicht von GitHub bereitgestellt.";
+          }
+          const apk = release.assets.find(item => item.name === "wildcrown-android.apk");
+          if (apk) {
+            const installLink = document.getElementById("install-apk");
+            installLink.href = apk.browser_download_url;
+            installLink.setAttribute("aria-disabled", "false");
+          }
           status.textContent = missing.length
             ? `Version ${release.tag_name}; noch nicht verfügbar: ${missing.join(", ")}`
             : `Aktuelle Version: ${release.tag_name}`;
         })
         .catch(error => {
           status.textContent = `Release momentan nicht verfügbar: ${error.message}`;
+          for (const [id] of hashes) {
+            document.getElementById(id).textContent = "Nicht verfügbar.";
+          }
         });
+
+      let installPrompt;
+      const installButton = document.getElementById("install-web");
+      window.addEventListener("beforeinstallprompt", event => {
+        event.preventDefault();
+        installPrompt = event;
+        installButton.hidden = false;
+      });
+      installButton.addEventListener("click", async () => {
+        if (!installPrompt) return;
+        await installPrompt.prompt();
+        installPrompt = null;
+        installButton.hidden = true;
+      });
+      window.addEventListener("appinstalled", () => {
+        installButton.hidden = true;
+      });
+
+      if ("serviceWorker" in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register("./service-worker.js")
+          .catch(error => console.error("Service Worker konnte nicht registriert werden:", error));
+      }
     </script>
   </body>
 </html>

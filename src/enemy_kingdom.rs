@@ -16,7 +16,7 @@ const GUARD_ATTACK_INTERVAL: f32 = 1.5;
 pub struct EnemyOutpost {
     pub captured: bool,
     pub initial_guard_count: u8,
-    flag: Entity,
+    pub(crate) flag: Entity,
 }
 
 #[derive(Component)]
@@ -29,14 +29,17 @@ pub struct EnemyGuard {
 
 #[derive(Resource)]
 pub struct EnemyKingdomAssets {
-    outpost_mesh: Handle<Mesh>,
-    enemy_material: Handle<StandardMaterial>,
-    captured_material: Handle<StandardMaterial>,
-    guard_mesh: Handle<Mesh>,
-    guard_material: Handle<StandardMaterial>,
-    chest_mesh: Handle<Mesh>,
-    chest_material: Handle<StandardMaterial>,
+    pub(crate) outpost_mesh: Handle<Mesh>,
+    pub(crate) enemy_material: Handle<StandardMaterial>,
+    pub(crate) captured_material: Handle<StandardMaterial>,
+    pub(crate) guard_mesh: Handle<Mesh>,
+    pub(crate) guard_material: Handle<StandardMaterial>,
+    pub(crate) chest_mesh: Handle<Mesh>,
+    pub(crate) chest_material: Handle<StandardMaterial>,
 }
+
+#[derive(Component)]
+pub(crate) struct RewardChest;
 
 pub fn setup_enemy_outpost(
     mut commands: Commands,
@@ -216,6 +219,7 @@ pub(crate) fn capture_cleared_outposts(
             Mesh3d(assets.chest_mesh.clone()),
             MeshMaterial3d(assets.chest_material.clone()),
             Transform::from_translation(transform.translation + Vec3::new(1.8, -0.5, 0.0)),
+            RewardChest,
         ));
     }
 }

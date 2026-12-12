@@ -12,8 +12,10 @@ use crate::{
     military::{ArmorTier, CombatStats, SquadRoster, WeaponTier},
     player::{InteractionHint, InteractionPrompt},
     research::{BlueprintId, ResearchNotice, ResearchState},
+    save_load::{MenuAction, MenuActionQueue, SaveStatus},
     slots::{BuildSlot, BuildSlotState, BuildingType},
     villagers::{Job, Villager, VillagerStatus},
+    AppState,
 };
 
 #[derive(Resource, Default)]
@@ -44,6 +46,11 @@ pub struct BarracksMenu {
     pub just_opened: bool,
     pub(crate) cursor_was_locked: bool,
     pub message: String,
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct PauseCursorState {
+    was_locked: bool,
 }
 
 #[derive(Component)]
@@ -109,6 +116,32 @@ pub(crate) struct BarracksActionButton(Entity, BarracksAction);
 #[derive(Component)]
 pub(crate) struct SquadStatusText;
 
+#[derive(Component)]
+pub(crate) struct MainMenuPanel;
+
+#[derive(Component)]
+pub(crate) struct PauseMenuPanel;
+
+#[derive(Component)]
+pub(crate) struct GameHud;
+
+#[derive(Component)]
+pub(crate) struct LoadGameButton;
+
+#[derive(Component)]
+pub(crate) struct SaveStatusText;
+
+#[derive(Component, Clone, Copy)]
+pub(crate) enum MenuButtonAction {
+    NewGame,
+    LoadGame,
+    Quit,
+    Pause,
+    Resume,
+    Save,
+    MainMenu,
+}
+
 pub fn setup_ui(mut commands: Commands) {
     commands.spawn((
         Text::new("Holz: 0   Stein: 0   Nahrung: 20   Gold: 50   Waffen: 0   Rüstung: 0"),
@@ -124,6 +157,7 @@ pub fn setup_ui(mut commands: Commands) {
             ..default()
         },
         InventoryText,
+        GameHud,
     ));
     commands.spawn((
         Text::new(""),
@@ -139,6 +173,7 @@ pub fn setup_ui(mut commands: Commands) {
             ..default()
         },
         InteractionText,
+        GameHud,
     ));
     commands.spawn((
         Text::new("Tag 1 – Tag"),
@@ -154,6 +189,7 @@ pub fn setup_ui(mut commands: Commands) {
             ..default()
         },
         DayText,
+        GameHud,
     ));
     commands.spawn((
         Text::new("[1] Folgen  [2] Angriff  [3] Halten | Trupp: keiner"),
@@ -169,6 +205,92 @@ pub fn setup_ui(mut commands: Commands) {
             ..default()
         },
         SquadStatusText,
+        GameHud,
+    ));
+
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: px(20),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.015, 0.025, 0.02, 0.98)),
+        Visibility::Hidden,
+        MainMenuPanel,
+        children![
+            (
+                Text::new("WILDCROWN"),
+                TextFont {
+                    font_size: FontSize::Px(58.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.9, 0.78, 0.43)),
+            ),
+            menu_button("Neues Spiel", MenuButtonAction::NewGame),
+            (
+                menu_button("Spiel laden", MenuButtonAction::LoadGame),
+                LoadGameButton,
+                Visibility::Visible,
+            ),
+            (
+                Text::new(""),
+                TextFont {
+                    font_size: FontSize::Px(17.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.87, 0.78, 0.59)),
+                SaveStatusText,
+            ),
+            quit_menu_button(),
+        ],
+    ));
+
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: px(16),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.015, 0.025, 0.02, 0.96)),
+        Visibility::Hidden,
+        PauseMenuPanel,
+        children![
+            (
+                Text::new("PAUSIERT"),
+                TextFont {
+                    font_size: FontSize::Px(44.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.9, 0.78, 0.43)),
+            ),
+            menu_button("Weiterspielen", MenuButtonAction::Resume),
+            menu_button("Spiel speichern", MenuButtonAction::Save),
+            (
+                menu_button("Spiel laden", MenuButtonAction::LoadGame),
+                LoadGameButton,
+                Visibility::Visible,
+            ),
+            menu_button("Zurück zum Hauptmenü", MenuButtonAction::MainMenu),
+            (
+                Text::new(""),
+                TextFont {
+                    font_size: FontSize::Px(17.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.87, 0.78, 0.59)),
+                SaveStatusText,
+            ),
+        ],
     ));
 
     commands.spawn((
@@ -390,6 +512,219 @@ pub fn setup_ui(mut commands: Commands) {
             ..default()
         },
     ));
+
+    #[cfg(target_os = "android")]
+    commands.spawn((
+        Button,
+        Hovered::default(),
+        Node {
+            width: px(76),
+            height: px(54),
+            position_type: PositionType::Absolute,
+            right: px(20),
+            top: px(20),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.2, 0.32, 0.24)),
+        MenuButtonAction(MenuButtonAction::Pause),
+        GameHud,
+        children![(
+            Text::new("Ⅱ"),
+            TextFont {
+                font_size: FontSize::Px(22.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+        )],
+    ));
+}
+
+fn menu_button(label: &'static str, action: MenuButtonAction) -> impl Bundle {
+    (
+        Button,
+        Hovered::default(),
+        Node {
+            width: px(290),
+            height: px(52),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.2, 0.32, 0.24)),
+        MenuButtonAction(action),
+        children![(
+            Text::new(label),
+            TextFont {
+                font_size: FontSize::Px(22.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+        )],
+    )
+}
+
+#[cfg(not(target_os = "android"))]
+fn quit_menu_button() -> impl Bundle {
+    menu_button("Beenden", MenuButtonAction::Quit)
+}
+
+#[cfg(target_os = "android")]
+fn quit_menu_button() -> impl Bundle {
+    (menu_button("Beenden", MenuButtonAction::Quit), Visibility::Hidden)
+}
+
+pub(crate) fn menu_button_action(
+    activate: On<Activate>,
+    buttons: Query<&MenuButtonAction>,
+    mut actions: ResMut<MenuActionQueue>,
+    mut next_state: ResMut<NextState<AppState>>,
+    save_status: Res<SaveStatus>,
+    mut app_exit: MessageWriter<AppExit>,
+) {
+    let Ok(button) = buttons.get(activate.entity) else {
+        return;
+    };
+    match button.0 {
+        MenuButtonAction::NewGame => {
+            actions.0 = Some(MenuAction::NewGame);
+        }
+        MenuButtonAction::LoadGame if save_status.has_save => {
+            actions.0 = Some(MenuAction::LoadGame);
+        }
+        MenuButtonAction::LoadGame => {}
+        MenuButtonAction::Quit => app_exit.write(AppExit::Success),
+        MenuButtonAction::Pause => next_state.set(AppState::Paused),
+        MenuButtonAction::Resume => next_state.set(AppState::InGame),
+        MenuButtonAction::Save => actions.0 = Some(MenuAction::Save),
+        MenuButtonAction::MainMenu => next_state.set(AppState::MainMenu),
+    }
+}
+
+pub(crate) fn pause_shortcut(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    build: Res<BuildMenu>,
+    jobs: Res<JobBoardMenu>,
+    research: Res<ResearchMenu>,
+    barracks: Res<BarracksMenu>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    if keyboard.just_pressed(KeyCode::Escape)
+        && !build.open
+        && !jobs.open
+        && !research.open
+        && !barracks.open
+    {
+        next_state.set(AppState::Paused);
+    }
+}
+
+pub(crate) fn remember_and_release_cursor(
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
+    mut pause_cursor: ResMut<PauseCursorState>,
+) {
+    if let Ok(mut cursor) = cursor_query.single_mut() {
+        pause_cursor.was_locked = cursor.grab_mode == CursorGrabMode::Locked;
+        cursor.grab_mode = CursorGrabMode::None;
+        cursor.visible = true;
+    }
+}
+
+pub(crate) fn restore_game_cursor(
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
+    pause_cursor: Res<PauseCursorState>,
+) {
+    if !pause_cursor.was_locked {
+        return;
+    }
+    if let Ok(mut cursor) = cursor_query.single_mut() {
+        cursor.grab_mode = CursorGrabMode::Locked;
+        cursor.visible = false;
+    }
+}
+
+pub(crate) fn release_cursor_for_menu(
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
+) {
+    if let Ok(mut cursor) = cursor_query.single_mut() {
+        cursor.grab_mode = CursorGrabMode::None;
+        cursor.visible = true;
+    }
+}
+
+pub(crate) fn sync_state_panels(
+    state: Res<State<AppState>>,
+    save_status: Res<SaveStatus>,
+    mut main: Query<
+        &mut Visibility,
+        (
+            With<MainMenuPanel>,
+            Without<PauseMenuPanel>,
+            Without<GameHud>,
+            Without<LoadGameButton>,
+        ),
+    >,
+    mut pause: Query<
+        &mut Visibility,
+        (
+            With<PauseMenuPanel>,
+            Without<MainMenuPanel>,
+            Without<GameHud>,
+            Without<LoadGameButton>,
+        ),
+    >,
+    mut hud: Query<
+        &mut Visibility,
+        (
+            With<GameHud>,
+            Without<MainMenuPanel>,
+            Without<PauseMenuPanel>,
+            Without<LoadGameButton>,
+        ),
+    >,
+    mut load_buttons: Query<
+        &mut Visibility,
+        (
+            With<LoadGameButton>,
+            Without<MainMenuPanel>,
+            Without<PauseMenuPanel>,
+            Without<GameHud>,
+        ),
+    >,
+    mut save_texts: Query<&mut Text, With<SaveStatusText>>,
+) {
+    if let Ok(mut visibility) = main.single_mut() {
+        *visibility = if *state.get() == AppState::MainMenu {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    if let Ok(mut visibility) = pause.single_mut() {
+        *visibility = if *state.get() == AppState::Paused {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut visibility in &mut hud {
+        *visibility = if *state.get() == AppState::InGame {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut visibility in &mut load_buttons {
+        *visibility = if save_status.has_save {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut text in &mut save_texts {
+        **text = save_status.message.clone();
+    }
 }
 
 pub fn handle_build_menu(
