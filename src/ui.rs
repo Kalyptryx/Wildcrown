@@ -1110,7 +1110,6 @@ pub fn update_hud(
     research_menu: Res<ResearchMenu>,
     barracks_menu: Res<BarracksMenu>,
     roster: Res<SquadRoster>,
-    cycle: Res<DayNightCycle>,
     research: Res<ResearchState>,
     notice: Res<ResearchNotice>,
     prompt: Res<InteractionPrompt>,
@@ -1134,16 +1133,6 @@ pub fn update_hud(
             Without<SquadStatusText>,
         ),
     >,
-    mut day_text: Query<
-        &mut Text,
-        (
-            With<DayText>,
-            Without<InventoryText>,
-            Without<InteractionText>,
-            Without<BuildMenuText>,
-            Without<SquadStatusText>,
-        ),
-    >,
     mut squad_text: Query<
         &mut Text,
         (
@@ -1151,7 +1140,6 @@ pub fn update_hud(
             Without<InventoryText>,
             Without<InteractionText>,
             Without<BuildMenuText>,
-            Without<DayText>,
         ),
     >,
 ) {
@@ -1205,10 +1193,6 @@ pub fn update_hud(
         }
         **text = content;
     }
-    if let Ok(mut text) = day_text.single_mut() {
-        let phase = if cycle.is_day { "Tag" } else { "Nacht" };
-        **text = format!("Tag {} – {} ({:.0}s)", cycle.day, phase, cycle.elapsed_seconds);
-    }
     if let Ok(mut text) = squad_text.single_mut() {
         let hp = players
             .single()
@@ -1221,6 +1205,16 @@ pub fn update_hud(
             format!("{}: {}/5", roster.command.label(), roster.members.len())
         };
         **text = format!("[1] Folgen [2] Angriff [3] Halten | {status} | Spieler HP {hp}");
+    }
+}
+
+pub fn update_day_hud(
+    cycle: Res<DayNightCycle>,
+    mut day_text: Query<&mut Text, With<DayText>>,
+) {
+    if let Ok(mut text) = day_text.single_mut() {
+        let phase = if cycle.is_day { "Tag" } else { "Nacht" };
+        **text = format!("Tag {} – {} ({:.0}s)", cycle.day, phase, cycle.elapsed_seconds);
     }
 }
 

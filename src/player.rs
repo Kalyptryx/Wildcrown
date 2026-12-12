@@ -274,8 +274,15 @@ pub fn interact_with_slot(
     controls: Res<TouchControls>,
     players: Query<&Transform, With<Player>>,
     mut slots: Query<(Entity, &Transform, &mut BuildSlot)>,
-    job_boards: Query<(Entity, &Transform), With<JobBoard>>,
-    research_tables: Query<(Entity, &Transform), With<ResearchTable>>,
+    special_interactables: Query<
+        (
+            Entity,
+            &Transform,
+            Option<&JobBoard>,
+            Option<&ResearchTable>,
+        ),
+        Or<(With<JobBoard>, With<ResearchTable>)>,
+    >,
     fragments: Query<(Entity, &Transform, &FragmentPickup)>,
     mut inventory: ResMut<Inventory>,
     mut research: ResMut<ResearchState>,
@@ -309,14 +316,13 @@ pub fn interact_with_slot(
             choose_nearest(&mut target, candidate, distance);
         }
     }
-    for (_, transform) in &job_boards {
+    for (_, transform, job_board, research_table) in &special_interactables {
         if let Some(distance) = ray_distance(origin, direction, transform.translation) {
-            choose_nearest(&mut target, InteractionTarget::JobBoard, distance);
-        }
-    }
-    for (_, transform) in &research_tables {
-        if let Some(distance) = ray_distance(origin, direction, transform.translation) {
-            choose_nearest(&mut target, InteractionTarget::ResearchTable, distance);
+            if job_board.is_some() {
+                choose_nearest(&mut target, InteractionTarget::JobBoard, distance);
+            } else if research_table.is_some() {
+                choose_nearest(&mut target, InteractionTarget::ResearchTable, distance);
+            }
         }
     }
     for (entity, transform, _) in &fragments {

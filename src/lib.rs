@@ -124,6 +124,7 @@ pub fn run() {
                 ui::update_villager_rows,
                 ui::update_barracks_rows,
                 ui::update_hud,
+                ui::update_day_hud,
             )
                 .chain()
                 .in_set(GameUpdateSet::Ui),
