@@ -11,8 +11,8 @@ use bevy::{
 
 use crate::{
     inventory::{Inventory, ResourceType},
-    slots::{BuildSlot, BuildSlotState},
-    ui::BuildMenu,
+    slots::{BuildSlot, BuildSlotState, JobBoard},
+    ui::{BuildMenu, JobBoardMenu},
 };
 
 const WALK_SPEED: f32 = 5.0;
@@ -46,7 +46,7 @@ pub struct TouchControls {
 }
 
 #[derive(Resource, Default)]
-pub struct InteractionPrompt(pub bool);
+pub struct InteractionPrompt(pub bool, pub bool);
 
 #[derive(Clone, Copy)]
 struct ActiveTouch {
@@ -77,6 +77,7 @@ pub fn collect_touch_input(
     mut events: MessageReader<TouchInput>,
     windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<BuildMenu>,
+    job_board: Res<JobBoardMenu>,
     mut controls: ResMut<TouchControls>,
     mut active: Local<HashMap<u64, ActiveTouch>>,
 ) {
@@ -84,7 +85,7 @@ pub fn collect_touch_input(
     controls.jump = false;
     controls.interact = false;
 
-    if menu.open {
+    if menu.open || job_board.open {
         active.clear();
         controls.move_axis = Vec2::ZERO;
         let _ = events.read().count();
@@ -150,10 +151,16 @@ pub fn control_player(
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mouse_motion: Res<AccumulatedMouseMotion>,
     controls: Res<TouchControls>,
+    build_menu: Res<BuildMenu>,
+    job_board: Res<JobBoardMenu>,
     mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
     mut players: Query<(&mut Transform, &mut PlayerMotion, &mut PlayerLook), With<Player>>,
     slots: Query<(&Transform, &BuildSlot), Without<Player>>,
 ) {
+    if build_menu.open || job_board.open {
+        return;
+    }
+
     let cursor_locked = if let Ok(mut cursor) = cursor_query.single_mut() {
         if mouse_buttons.just_pressed(MouseButton::Left) {
             cursor.visible = false;
@@ -246,13 +253,16 @@ fn key_axis(positive: bool, negative: bool) -> f32 {
 pub fn interact_with_slot(
     keyboard: Res<ButtonInput<KeyCode>>,
     controls: Res<TouchControls>,
-    mut players: Query<&Transform, With<Player>>,
+    players: Query<&Transform, With<Player>>,
     mut slots: Query<(Entity, &Transform, &mut BuildSlot)>,
+    job_boards: Query<(Entity, &Transform), With<JobBoard>>,
     mut inventory: ResMut<Inventory>,
     mut menu: ResMut<BuildMenu>,
+    mut job_board_menu: ResMut<JobBoardMenu>,
     mut prompt: ResMut<InteractionPrompt>,
+    mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
-    let Ok(player_transform) = players.single_mut() else {
+    let Ok(player_transform) = players.single() else {
         return;
     };
     let origin = player_transform.translation;
@@ -273,8 +283,46 @@ pub fn interact_with_slot(
         }
     }
 
-    prompt.0 = target.is_some();
-    if menu.open || !(keyboard.just_pressed(KeyCode::KeyE) || controls.interact) {
+    let mut board_target: Option<(Entity, f32)> = None;
+    for (entity, transform) in &job_boards {
+        let offset = transform.translation - origin;
+        let along_ray = offset.dot(direction);
+        if !(0.0..=INTERACTION_RANGE).contains(&along_ray) {
+            continue;
+        }
+        let distance_from_ray = (offset - direction * along_ray).length_squared();
+        if distance_from_ray <= 1.25 * 1.25
+            && board_target.is_none_or(|(_, closest)| along_ray < closest)
+        {
+            board_target = Some((entity, along_ray));
+        }
+    }
+
+    prompt.0 = target.is_some() || board_target.is_some();
+    prompt.1 = board_target.is_some()
+        && target.is_none_or(|(_, slot_distance)| {
+            board_target.is_some_and(|(_, board_distance)| board_distance < slot_distance)
+        });
+    if menu.open
+        || job_board_menu.open
+        || !(keyboard.just_pressed(KeyCode::KeyE) || controls.interact)
+    {
+        return;
+    }
+
+    if let Some((_, board_distance)) = board_target
+        && target.is_none_or(|(_, slot_distance)| board_distance < slot_distance)
+    {
+        job_board_menu.cursor_was_locked = cursor_query
+            .single_mut()
+            .is_ok_and(|mut cursor| {
+                let was_locked = cursor.grab_mode == CursorGrabMode::Locked;
+                cursor.grab_mode = CursorGrabMode::None;
+                cursor.visible = true;
+                was_locked
+            });
+        job_board_menu.open = true;
+        job_board_menu.just_opened = true;
         return;
     }
 

@@ -1,0 +1,239 @@
+use bevy::prelude::*;
+
+use crate::slots::{BuildSlot, BuildSlotState, BuildingType, Storage};
+
+const VILLAGER_SPEED: f32 = 1.5;
+const VILLAGER_HEIGHT: f32 = 0.68;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Job {
+    #[default]
+    Unemployed,
+    Farmer,
+    Lumberjack,
+}
+
+impl Job {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unemployed => "Arbeitslos",
+            Self::Farmer => "Bauer",
+            Self::Lumberjack => "Holzfäller",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Unemployed => Self::Farmer,
+            Self::Farmer => Self::Lumberjack,
+            Self::Lumberjack => Self::Unemployed,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VillagerStatus {
+    #[default]
+    Satisfied,
+    Hungry,
+    Strike,
+}
+
+impl VillagerStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Satisfied => "Zufrieden",
+            Self::Hungry => "Hungrig",
+            Self::Strike => "Streik",
+        }
+    }
+}
+
+#[derive(Component, Debug)]
+pub struct Villager {
+    pub name: String,
+    pub job: Job,
+    pub hunger: f32,
+    pub daily_wage: u32,
+    pub target_position: Vec3,
+    pub status: VillagerStatus,
+    pub home_position: Vec3,
+    pub work_position: Vec3,
+    pub route_index: usize,
+}
+
+#[derive(Resource)]
+pub struct VillagerAssets {
+    capsule: Handle<Mesh>,
+    unemployed: Handle<StandardMaterial>,
+    farmer: Handle<StandardMaterial>,
+    lumberjack: Handle<StandardMaterial>,
+}
+
+#[derive(Resource, Default)]
+struct SpawnSequence(u64);
+
+pub fn setup_villager_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.insert_resource(VillagerAssets {
+        capsule: meshes.add(Capsule3d::new(0.28, 0.8)),
+        unemployed: materials.add(Color::srgb(0.68, 0.70, 0.66)),
+        farmer: materials.add(Color::srgb(0.27, 0.68, 0.34)),
+        lumberjack: materials.add(Color::srgb(0.66, 0.39, 0.20)),
+    });
+    commands.init_resource::<SpawnSequence>();
+}
+
+/// Adds one villager every 15 seconds while housing and food requirements are met.
+pub fn spawn_villagers(
+    time: Res<Time>,
+    mut timer: Local<Option<Timer>>,
+    mut sequence: ResMut<SpawnSequence>,
+    mut commands: Commands,
+    mut inventory: ResMut<crate::inventory::Inventory>,
+    assets: Res<VillagerAssets>,
+    slots: Query<(&Transform, &BuildSlot), Without<Villager>>,
+    villagers: Query<Entity, With<Villager>>,
+) {
+    let timer = timer.get_or_insert_with(|| Timer::from_seconds(15.0, TimerMode::Repeating));
+    timer.tick(time.delta());
+    if !timer.just_finished() || inventory.food < 10 {
+        return;
+    }
+
+    let mut homes = Vec::new();
+    for (transform, slot) in &slots {
+        if matches!(
+            &slot.state,
+            BuildSlotState::Built {
+                building_type: BuildingType::Hut
+            }
+        ) {
+            homes.push(transform.translation);
+        }
+    }
+
+    if villagers.iter().count() >= homes.len() * 2 {
+        return;
+    }
+    let Some(home_position) = homes.first().copied() else {
+        return;
+    };
+
+    sequence.0 = sequence.0.wrapping_add(1);
+    let seed = time.elapsed_secs().to_bits() as u64 ^ sequence.0.wrapping_mul(0x9E37_79B9);
+    let name = random_name(seed);
+    let position = home_position
+        + Vec3::new((seed % 3) as f32 * 0.35 - 0.35, VILLAGER_HEIGHT, 0.0);
+
+    commands.spawn((
+        Mesh3d(assets.capsule.clone()),
+        MeshMaterial3d(assets.unemployed.clone()),
+        Transform::from_translation(position),
+        Villager {
+            name,
+            job: Job::Unemployed,
+            hunger: 0.0,
+            daily_wage: 5,
+            target_position: home_position,
+            status: VillagerStatus::Satisfied,
+            home_position,
+            work_position: home_position,
+            route_index: 0,
+        },
+    ));
+
+    // Recruiting consumes the food that enabled the new villager to settle.
+    inventory.food -= 10;
+}
+
+/// Walks villagers between home, a matching work building, and the central storehouse.
+pub fn move_villagers(
+    time: Res<Time>,
+    mut villagers: Query<(&mut Transform, &mut Villager)>,
+    slots: Query<(&Transform, &BuildSlot), Without<Villager>>,
+    storehouses: Query<&Transform, (With<Storage>, Without<Villager>, Without<BuildSlot>)>,
+) {
+    let delta = time.delta_secs();
+    let mut store_position = storehouses
+        .iter()
+        .next()
+        .map_or(Vec3::new(-2.2, VILLAGER_HEIGHT, 0.2), |transform| {
+            transform.translation
+        });
+    store_position.y = VILLAGER_HEIGHT;
+
+    for (mut transform, mut villager) in &mut villagers {
+        let wanted_building = match villager.job {
+            Job::Farmer => Some(BuildingType::Farm),
+            Job::Lumberjack => Some(BuildingType::LumberMill),
+            Job::Unemployed => None,
+        };
+        villager.work_position = wanted_building
+            .and_then(|wanted| {
+                slots.iter().find_map(|(slot_transform, slot)| {
+                    matches!(
+                        &slot.state,
+                        BuildSlotState::Built { building_type } if *building_type == wanted
+                    )
+                    .then_some(slot_transform.translation)
+                })
+            })
+            .unwrap_or(villager.home_position);
+
+        let mut waypoint = match villager.route_index {
+            0 => villager.home_position,
+            1 => villager.work_position,
+            _ => store_position,
+        };
+        waypoint.y = VILLAGER_HEIGHT;
+        villager.target_position = waypoint;
+        let offset = waypoint - transform.translation;
+        let distance = offset.length();
+        if distance < 0.2 {
+            villager.route_index = (villager.route_index + 1) % 3;
+            continue;
+        }
+
+        let step = (VILLAGER_SPEED * delta).min(distance);
+        transform.translation += offset / distance * step;
+        transform.translation.y = VILLAGER_HEIGHT;
+    }
+}
+
+pub fn update_villager_colors(
+    assets: Res<VillagerAssets>,
+    mut villagers: Query<(&Villager, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    for (villager, mut material) in &mut villagers {
+        let wanted = match villager.job {
+            Job::Unemployed => assets.unemployed.clone(),
+            Job::Farmer => assets.farmer.clone(),
+            Job::Lumberjack => assets.lumberjack.clone(),
+        };
+        if material.0 != wanted {
+            material.0 = wanted;
+        }
+    }
+}
+
+fn random_name(seed: u64) -> String {
+    const FIRST: &[&str] = &[
+        "Mira", "Tarin", "Lena", "Borin", "Kaya", "Edda", "Rurik", "Nia", "Jorin", "Sela",
+        "Oren", "Fara",
+    ];
+    const LAST: &[&str] = &[
+        "Waldhain", "Eichenfels", "Dämmerbach", "Moosgrund", "Birkenau", "Frosttal",
+        "Hohenrain", "Silberquell",
+    ];
+
+    let mixed = seed ^ (seed >> 12) ^ seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    format!(
+        "{} {}",
+        FIRST[(mixed as usize) % FIRST.len()],
+        LAST[((mixed >> 17) as usize) % LAST.len()]
+    )
+}

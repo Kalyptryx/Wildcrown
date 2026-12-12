@@ -7,11 +7,24 @@ pub enum ResourceType {
     Stone,
 }
 
-/// Player-owned crafting materials.
-#[derive(Resource, Debug, Default)]
+/// Shared village stock used for construction and daily upkeep.
+#[derive(Resource, Debug)]
 pub struct Inventory {
     pub wood: u32,
     pub stone: u32,
+    pub food: u32,
+    pub gold: u32,
+}
+
+impl Default for Inventory {
+    fn default() -> Self {
+        Self {
+            wood: 30,
+            stone: 15,
+            food: 20,
+            gold: 50,
+        }
+    }
 }
 
 impl Inventory {
