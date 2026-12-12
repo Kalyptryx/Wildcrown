@@ -28,12 +28,12 @@ const LOOK_SENSITIVITY: f32 = 0.0025;
 pub(crate) struct Player;
 
 #[derive(Component, Default)]
-struct PlayerMotion {
+pub(crate) struct PlayerMotion {
     vertical_speed: f32,
 }
 
 #[derive(Component, Default)]
-struct PlayerLook {
+pub(crate) struct PlayerLook {
     yaw: f32,
     pitch: f32,
 }
@@ -161,7 +161,7 @@ pub(crate) fn collect_touch_input(
         .unwrap_or(Vec2::ZERO);
 }
 
-pub fn control_player(
+pub(crate) fn control_player(
     time: Res<Time>,
     keyboard: Res<ButtonInput<KeyCode>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
@@ -268,7 +268,7 @@ fn key_axis(positive: bool, negative: bool) -> f32 {
     (if positive { 1.0 } else { 0.0 }) - (if negative { 1.0 } else { 0.0 })
 }
 
-pub fn interact_with_slot(
+pub(crate) fn interact_with_slot(
     mut commands: Commands,
     keyboard: Res<ButtonInput<KeyCode>>,
     controls: Res<TouchControls>,

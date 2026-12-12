@@ -79,7 +79,7 @@ pub struct VillagerAssets {
 }
 
 #[derive(Resource, Default)]
-struct SpawnSequence(u64);
+pub(crate) struct SpawnSequence(u64);
 
 pub fn setup_villager_assets(
     mut commands: Commands,
@@ -98,7 +98,7 @@ pub fn setup_villager_assets(
 }
 
 /// Adds one villager every 15 seconds while housing and food requirements are met.
-pub fn spawn_villagers(
+pub(crate) fn spawn_villagers(
     time: Res<Time>,
     mut timer: Local<Option<Timer>>,
     mut sequence: ResMut<SpawnSequence>,

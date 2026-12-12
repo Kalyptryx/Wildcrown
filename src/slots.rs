@@ -76,7 +76,7 @@ pub struct BuildSlot {
 }
 
 #[derive(Component)]
-struct SlotVisuals {
+pub(crate) struct SlotVisuals {
     outline: [Entity; 4],
     hut: Entity,
     farm: Entity,
@@ -277,7 +277,7 @@ pub fn setup_world(
     }
 }
 
-pub fn sync_slot_visuals(
+pub(crate) fn sync_slot_visuals(
     mut commands: Commands,
     slots: Query<(Entity, Ref<BuildSlot>, &SlotVisuals)>,
 ) {

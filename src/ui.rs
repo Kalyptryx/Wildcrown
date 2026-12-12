@@ -47,52 +47,52 @@ pub struct BarracksMenu {
 }
 
 #[derive(Component)]
-struct InventoryText;
+pub(crate) struct InventoryText;
 
 #[derive(Component)]
-struct InteractionText;
+pub(crate) struct InteractionText;
 
 #[derive(Component)]
-struct BuildMenuText;
+pub(crate) struct BuildMenuText;
 
 #[derive(Component)]
-struct BuildMenuPanel;
+pub(crate) struct BuildMenuPanel;
 
 #[derive(Component)]
-struct DayText;
+pub(crate) struct DayText;
 
 #[derive(Component)]
 pub(crate) struct JobBoardPanel;
 
 #[derive(Component)]
-struct VillagerRow(Entity);
+pub(crate) struct VillagerRow(Entity);
 
 #[derive(Component)]
-struct VillagerRowLabel(Entity);
+pub(crate) struct VillagerRowLabel(Entity);
 
 #[derive(Component)]
-struct CycleJobButton(Entity);
+pub(crate) struct CycleJobButton(Entity);
 
 #[derive(Component)]
-struct ResearchPanel;
+pub(crate) struct ResearchPanel;
 
 #[derive(Component)]
-struct ResearchProgressText;
+pub(crate) struct ResearchProgressText;
 
 #[derive(Component)]
-struct ResearchAssembleButton(BlueprintId);
+pub(crate) struct ResearchAssembleButton(BlueprintId);
 
 #[derive(Component)]
-struct BarracksPanel;
+pub(crate) struct BarracksPanel;
 
 #[derive(Component)]
-struct BarracksMenuMessage;
+pub(crate) struct BarracksMenuMessage;
 
 #[derive(Component)]
-struct BarracksRow(Entity);
+pub(crate) struct BarracksRow(Entity);
 
 #[derive(Component)]
-struct BarracksRowLabel(Entity);
+pub(crate) struct BarracksRowLabel(Entity);
 
 #[derive(Clone, Copy)]
 enum BarracksAction {
@@ -107,7 +107,7 @@ enum BarracksAction {
 pub(crate) struct BarracksActionButton(Entity, BarracksAction);
 
 #[derive(Component)]
-struct SquadStatusText;
+pub(crate) struct SquadStatusText;
 
 pub fn setup_ui(mut commands: Commands) {
     commands.spawn((
@@ -559,7 +559,7 @@ pub fn handle_barracks_menu(
     }
 }
 
-pub fn sync_barracks_menu(
+pub(crate) fn sync_barracks_menu(
     mut commands: Commands,
     menu: Res<BarracksMenu>,
     villagers: Query<(Entity, &Villager)>,
@@ -652,7 +652,7 @@ pub fn sync_barracks_menu(
     }
 }
 
-pub fn update_barracks_rows(
+pub(crate) fn update_barracks_rows(
     villagers: Query<(&Villager, &CombatStats)>,
     mut texts: Query<(&BarracksRowLabel, &mut Text)>,
 ) {
@@ -871,7 +871,7 @@ fn barracks_action_button(
     )
 }
 
-pub fn activate_research(
+pub(crate) fn activate_research(
     activate: On<Activate>,
     buttons: Query<&ResearchAssembleButton>,
     mut research: ResMut<ResearchState>,
@@ -896,7 +896,7 @@ pub fn activate_research(
     }
 }
 
-pub fn sync_research_panel(
+pub(crate) fn sync_research_panel(
     menu: Res<ResearchMenu>,
     research: Res<ResearchState>,
     inventory: Res<Inventory>,
@@ -1045,7 +1045,7 @@ pub(crate) fn sync_job_board(
     }
 }
 
-pub fn update_villager_rows(
+pub(crate) fn update_villager_rows(
     villagers: Query<&Villager>,
     mut texts: Query<(&VillagerRowLabel, &mut Text)>,
 ) {
@@ -1063,7 +1063,7 @@ pub fn update_villager_rows(
     }
 }
 
-pub fn cycle_villager_job(
+pub(crate) fn cycle_villager_job(
     activate: On<Activate>,
     buttons: Query<&CycleJobButton>,
     mut villagers: Query<&mut Villager>,
@@ -1103,7 +1103,7 @@ pub fn cycle_villager_job(
     }
 }
 
-pub fn update_hud(
+pub(crate) fn update_hud(
     inventory: Res<Inventory>,
     menu: Res<BuildMenu>,
     job_board: Res<JobBoardMenu>,
@@ -1208,7 +1208,7 @@ pub fn update_hud(
     }
 }
 
-pub fn update_day_hud(
+pub(crate) fn update_day_hud(
     cycle: Res<DayNightCycle>,
     mut day_text: Query<&mut Text, With<DayText>>,
 ) {
