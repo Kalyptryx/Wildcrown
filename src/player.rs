@@ -62,7 +62,7 @@ pub enum InteractionHint {
 pub struct InteractionPrompt(pub InteractionHint);
 
 #[derive(Clone, Copy)]
-struct ActiveTouch {
+pub(crate) struct ActiveTouch {
     origin: Vec2,
     position: Vec2,
 }
@@ -87,7 +87,7 @@ pub fn setup_player(mut commands: Commands) {
 }
 
 /// Builds a left-side virtual joystick, a right-side look pad, and two action zones.
-pub fn collect_touch_input(
+pub(crate) fn collect_touch_input(
     mut events: MessageReader<TouchInput>,
     windows: Query<&Window>,
     menu: Res<BuildMenu>,

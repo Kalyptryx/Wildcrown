@@ -20,7 +20,7 @@ pub struct EnemyOutpost {
 }
 
 #[derive(Component)]
-struct OutpostFlag;
+pub(crate) struct OutpostFlag;
 
 #[derive(Component, Debug)]
 pub struct EnemyGuard {
@@ -176,7 +176,7 @@ pub fn enemy_guard_ai(
     }
 }
 
-pub fn capture_cleared_outposts(
+pub(crate) fn capture_cleared_outposts(
     mut commands: Commands,
     mut outposts: Query<(
         Entity,

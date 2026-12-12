@@ -89,7 +89,7 @@ pub struct FragmentPickup {
 }
 
 #[derive(Component)]
-struct FragmentAnimation {
+pub(crate) struct FragmentAnimation {
     base_height: f32,
     phase: f32,
 }
@@ -157,7 +157,7 @@ pub fn setup_fragments(
     }
 }
 
-pub fn animate_fragments(
+pub(crate) fn animate_fragments(
     time: Res<Time>,
     mut fragments: Query<(&mut Transform, &mut FragmentAnimation)>,
 ) {

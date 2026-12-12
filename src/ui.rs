@@ -62,7 +62,7 @@ struct BuildMenuPanel;
 struct DayText;
 
 #[derive(Component)]
-struct JobBoardPanel;
+pub(crate) struct JobBoardPanel;
 
 #[derive(Component)]
 struct VillagerRow(Entity);
@@ -104,7 +104,7 @@ enum BarracksAction {
 }
 
 #[derive(Component)]
-struct BarracksActionButton(Entity, BarracksAction);
+pub(crate) struct BarracksActionButton(Entity, BarracksAction);
 
 #[derive(Component)]
 struct SquadStatusText;
@@ -674,7 +674,7 @@ pub fn update_barracks_rows(
     }
 }
 
-pub fn barracks_action(
+pub(crate) fn barracks_action(
     activate: On<Activate>,
     buttons: Query<&BarracksActionButton>,
     mut villagers: Query<&mut Villager>,
@@ -947,7 +947,7 @@ pub fn sync_research_panel(
     }
 }
 
-pub fn sync_job_board(
+pub(crate) fn sync_job_board(
     mut commands: Commands,
     menu: Res<JobBoardMenu>,
     villagers: Query<(Entity, &Villager)>,
