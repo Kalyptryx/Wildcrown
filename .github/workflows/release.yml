@@ -1,0 +1,113 @@
+name: Build and publish release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build Windows executable
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Verify release tag
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"$').Matches.Groups[1].Value
+          if ($env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Release tag must be v$version to match Cargo.toml."
+          }
+      - name: Build
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Prepare release asset
+        shell: pwsh
+        run: Copy-Item target/x86_64-pc-windows-msvc/release/wildcrown.exe wildcrown-windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: wildcrown-windows.exe
+          if-no-files-found: error
+
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018"
+      - name: Configure Android NDK
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --locked
+      - name: Configure APK signing
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          key_path="$RUNNER_TEMP/wildcrown-release.keystore"
+          if [[ -n "$ANDROID_RELEASE_KEYSTORE_BASE64" || -n "$ANDROID_RELEASE_KEYSTORE_PASSWORD" ]]; then
+            if [[ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" || -z "$ANDROID_RELEASE_KEYSTORE_PASSWORD" ]]; then
+              echo "Both Android release-signing secrets must be set." >&2
+              exit 1
+            fi
+            printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$key_path"
+            password="$ANDROID_RELEASE_KEYSTORE_PASSWORD"
+          else
+            password="$(openssl rand -hex 24)"
+            keytool -genkeypair -noprompt \
+              -alias wildcrown \
+              -keystore "$key_path" \
+              -storepass "$password" \
+              -keypass "$password" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Wildcrown, OU=Release, O=Kalyptryx, C=US"
+            echo "::warning::No stable keystore configured; installing later APK releases will require uninstalling the previous build."
+          fi
+          echo "::add-mask::$password"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$key_path" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo apk build --lib --release --target aarch64-linux-android
+      - name: Prepare release asset
+        run: |
+          apk_path="$(find target -type f -name '*.apk' -print -quit)"
+          test -n "$apk_path"
+          cp "$apk_path" wildcrown-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-build
+          path: wildcrown-android.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/windows-build/wildcrown-windows.exe
+            dist/android-build/wildcrown-android.apk
+          fail_on_unmatched_files: true
