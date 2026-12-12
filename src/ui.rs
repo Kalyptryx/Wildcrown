@@ -395,7 +395,7 @@ pub fn setup_ui(mut commands: Commands) {
 pub fn handle_build_menu(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut touches: MessageReader<TouchInput>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    windows: Query<&Window>,
     research: Res<ResearchState>,
     mut menu: ResMut<BuildMenu>,
     mut inventory: ResMut<Inventory>,
@@ -493,7 +493,7 @@ pub fn handle_build_menu(
 pub fn handle_job_board(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<JobBoardMenu>,
-    mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
 ) {
     if menu.just_opened {
         menu.just_opened = false;
@@ -516,7 +516,7 @@ pub fn handle_job_board(
 pub fn handle_research_menu(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<ResearchMenu>,
-    mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
 ) {
     if menu.just_opened {
         menu.just_opened = false;
@@ -539,7 +539,7 @@ pub fn handle_research_menu(
 pub fn handle_barracks_menu(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<BarracksMenu>,
-    mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
 ) {
     if menu.just_opened {
         menu.just_opened = false;

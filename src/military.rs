@@ -246,7 +246,8 @@ pub fn handle_squad_commands(
             false
         }
     });
-    roster.set_message(format!("{message} ({}/5)", roster.members.len()));
+    let squad_size = roster.members.len();
+    roster.set_message(format!("{message} ({squad_size}/5)"));
 }
 
 pub fn update_squad(
@@ -338,7 +339,7 @@ pub fn player_melee_attack(
     job_board: Res<JobBoardMenu>,
     research_menu: Res<ResearchMenu>,
     barracks_menu: Res<BarracksMenu>,
-    cursor: Query<&CursorOptions, With<PrimaryWindow>>,
+    cursor: Query<&CursorOptions, With<Window>>,
     mut players: Query<(&Transform, &mut PlayerCombat), With<Player>>,
     mut enemies: Query<(Entity, &Transform, &mut CombatStats), With<EnemyGuard>>,
     mut commands: Commands,
@@ -409,7 +410,7 @@ fn move_toward(
 }
 
 pub fn release_menu_cursor(
-    cursor_query: &mut Query<&mut CursorOptions, With<PrimaryWindow>>,
+    cursor_query: &mut Query<&mut CursorOptions, With<Window>>,
 ) -> bool {
     cursor_query.single_mut().is_ok_and(|mut cursor| {
         let was_locked = cursor.grab_mode == CursorGrabMode::Locked;

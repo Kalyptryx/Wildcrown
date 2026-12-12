@@ -89,7 +89,7 @@ pub fn setup_player(mut commands: Commands) {
 /// Builds a left-side virtual joystick, a right-side look pad, and two action zones.
 pub fn collect_touch_input(
     mut events: MessageReader<TouchInput>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    windows: Query<&Window>,
     menu: Res<BuildMenu>,
     job_board: Res<JobBoardMenu>,
     research_menu: Res<ResearchMenu>,
@@ -171,7 +171,7 @@ pub fn control_player(
     job_board: Res<JobBoardMenu>,
     research_menu: Res<ResearchMenu>,
     barracks_menu: Res<BarracksMenu>,
-    mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
     mut players: Query<(&mut Transform, &mut PlayerMotion, &mut PlayerLook), With<Player>>,
     slots: Query<(&Transform, &BuildSlot), Without<Player>>,
 ) {
@@ -285,7 +285,7 @@ pub fn interact_with_slot(
     mut research_menu: ResMut<ResearchMenu>,
     mut barracks_menu: ResMut<BarracksMenu>,
     mut prompt: ResMut<InteractionPrompt>,
-    mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut cursor_query: Query<&mut CursorOptions, With<Window>>,
 ) {
     let Ok(player_transform) = players.single() else {
         return;
