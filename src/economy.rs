@@ -1,7 +1,9 @@
 use bevy::prelude::*;
 
 use crate::{
+    enemy_kingdom::{EnemyGuard, EnemyOutpost},
     inventory::Inventory,
+    military::CombatStats,
     slots::{BuildSlot, BuildSlotState, BuildingType},
     villagers::{Job, Villager, VillagerStatus},
 };
@@ -16,6 +18,8 @@ pub struct DayNightCycle {
     pub elapsed_seconds: f32,
     pub is_day: bool,
     production_elapsed: f32,
+    blacksmith_intervals: u32,
+    stone_mine_elapsed: f32,
 }
 
 impl Default for DayNightCycle {
@@ -25,6 +29,8 @@ impl Default for DayNightCycle {
             elapsed_seconds: 0.0,
             is_day: true,
             production_elapsed: 0.0,
+            blacksmith_intervals: 0,
+            stone_mine_elapsed: 0.0,
         }
     }
 }
@@ -34,7 +40,8 @@ pub fn advance_economy(
     mut cycle: ResMut<DayNightCycle>,
     mut inventory: ResMut<Inventory>,
     slots: Query<&BuildSlot>,
-    mut villagers: Query<(Entity, &mut Villager)>,
+    mut villagers: Query<(Entity, &mut Villager, &mut CombatStats), Without<EnemyGuard>>,
+    outposts: Query<&EnemyOutpost>,
     mut commands: Commands,
 ) {
     let delta = time.delta_secs();
@@ -50,13 +57,30 @@ pub fn advance_economy(
         cycle.production_elapsed += delta;
         while cycle.production_elapsed >= PRODUCTION_INTERVAL_SECONDS {
             cycle.production_elapsed -= PRODUCTION_INTERVAL_SECONDS;
-            produce_resources(&slots, &mut villagers, &mut inventory);
+            cycle.blacksmith_intervals += 1;
+            produce_resources(
+                &slots,
+                &mut villagers,
+                &mut inventory,
+                cycle.blacksmith_intervals % 2 == 0,
+            );
+        }
+
+        if has_building(&slots, BuildingType::StoneMine) {
+            cycle.stone_mine_elapsed += delta;
+            while cycle.stone_mine_elapsed >= 20.0 {
+                cycle.stone_mine_elapsed -= 20.0;
+                inventory.stone += 2;
+            }
         }
     } else {
         cycle.production_elapsed = 0.0;
+        cycle.stone_mine_elapsed = 0.0;
     }
 
     if new_day {
+        let captured_outposts = outposts.iter().filter(|outpost| outpost.captured).count() as u32;
+        inventory.gold += captured_outposts * 25;
         settle_day(&mut inventory, &mut villagers, &mut commands);
     }
 }
@@ -79,10 +103,11 @@ pub fn update_day_night_lighting(
 
 fn produce_resources(
     slots: &Query<&BuildSlot>,
-    villagers: &mut Query<(Entity, &mut Villager)>,
+    villagers: &mut Query<(Entity, &mut Villager, &mut CombatStats), Without<EnemyGuard>>,
     inventory: &mut Inventory,
+    blacksmith_batch: bool,
 ) {
-    for (_, villager) in villagers.iter_mut() {
+    for (_, villager, _) in villagers.iter_mut() {
         if villager.status != VillagerStatus::Satisfied || villager.hunger > 0.0 {
             continue;
         }
@@ -92,17 +117,28 @@ fn produce_resources(
             Job::Lumberjack if has_building(slots, BuildingType::LumberMill) => {
                 inventory.wood += 2;
             }
-            Job::Unemployed | Job::Farmer | Job::Lumberjack => {}
+            Job::Blacksmith
+                if blacksmith_batch
+                    && has_building(slots, BuildingType::Blacksmith)
+                    && inventory.wood >= 2
+                    && inventory.stone >= 3 =>
+            {
+                inventory.wood -= 2;
+                inventory.stone -= 3;
+                inventory.weapons += 1;
+                inventory.armor += 1;
+            }
+            Job::Unemployed | Job::Farmer | Job::Lumberjack | Job::Blacksmith | Job::Soldier => {}
         }
     }
 }
 
 fn settle_day(
     inventory: &mut Inventory,
-    villagers: &mut Query<(Entity, &mut Villager)>,
+    villagers: &mut Query<(Entity, &mut Villager, &mut CombatStats), Without<EnemyGuard>>,
     commands: &mut Commands,
 ) {
-    for (entity, mut villager) in villagers.iter_mut() {
+    for (entity, mut villager, combat) in villagers.iter_mut() {
         if inventory.food >= 2 {
             inventory.food -= 2;
             villager.hunger = (villager.hunger - 25.0).max(0.0);
@@ -115,17 +151,20 @@ fn settle_day(
             continue;
         }
 
-        if villager.job != Job::Unemployed {
-            if inventory.gold >= villager.daily_wage {
-                inventory.gold -= villager.daily_wage;
-                villager.status = if villager.hunger > 0.0 {
-                    VillagerStatus::Hungry
-                } else {
-                    VillagerStatus::Satisfied
-                };
+        villager.daily_wage = match villager.job {
+            Job::Soldier => combat.daily_wage(),
+            Job::Unemployed => 0,
+            Job::Farmer | Job::Lumberjack | Job::Blacksmith => 5,
+        };
+        if villager.daily_wage > 0 && inventory.gold >= villager.daily_wage {
+            inventory.gold -= villager.daily_wage;
+            villager.status = if villager.hunger > 0.0 {
+                VillagerStatus::Hungry
             } else {
-                villager.status = VillagerStatus::Strike;
-            }
+                VillagerStatus::Satisfied
+            };
+        } else if villager.daily_wage > 0 {
+            villager.status = VillagerStatus::Strike;
         } else {
             villager.status = if villager.hunger > 0.0 {
                 VillagerStatus::Hungry

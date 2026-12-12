@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+use crate::military::CombatStats;
 use crate::slots::{BuildSlot, BuildSlotState, BuildingType, Storage};
 
 const VILLAGER_SPEED: f32 = 1.5;
@@ -11,6 +12,8 @@ pub enum Job {
     Unemployed,
     Farmer,
     Lumberjack,
+    Blacksmith,
+    Soldier,
 }
 
 impl Job {
@@ -19,6 +22,8 @@ impl Job {
             Self::Unemployed => "Arbeitslos",
             Self::Farmer => "Bauer",
             Self::Lumberjack => "Holzfäller",
+            Self::Blacksmith => "Schmied",
+            Self::Soldier => "Soldat",
         }
     }
 
@@ -26,7 +31,8 @@ impl Job {
         match self {
             Self::Unemployed => Self::Farmer,
             Self::Farmer => Self::Lumberjack,
-            Self::Lumberjack => Self::Unemployed,
+            Self::Lumberjack => Self::Blacksmith,
+            Self::Blacksmith | Self::Soldier => Self::Unemployed,
         }
     }
 }
@@ -68,6 +74,8 @@ pub struct VillagerAssets {
     unemployed: Handle<StandardMaterial>,
     farmer: Handle<StandardMaterial>,
     lumberjack: Handle<StandardMaterial>,
+    blacksmith: Handle<StandardMaterial>,
+    soldier: Handle<StandardMaterial>,
 }
 
 #[derive(Resource, Default)]
@@ -83,6 +91,8 @@ pub fn setup_villager_assets(
         unemployed: materials.add(Color::srgb(0.68, 0.70, 0.66)),
         farmer: materials.add(Color::srgb(0.27, 0.68, 0.34)),
         lumberjack: materials.add(Color::srgb(0.66, 0.39, 0.20)),
+        blacksmith: materials.add(Color::srgb(0.42, 0.48, 0.58)),
+        soldier: materials.add(Color::srgb(0.62, 0.18, 0.22)),
     });
     commands.init_resource::<SpawnSequence>();
 }
@@ -144,6 +154,7 @@ pub fn spawn_villagers(
             work_position: home_position,
             route_index: 0,
         },
+        CombatStats::default(),
     ));
 
     // Recruiting consumes the food that enabled the new villager to settle.
@@ -167,10 +178,15 @@ pub fn move_villagers(
     store_position.y = VILLAGER_HEIGHT;
 
     for (mut transform, mut villager) in &mut villagers {
+        if villager.job == Job::Soldier {
+            continue;
+        }
         let wanted_building = match villager.job {
             Job::Farmer => Some(BuildingType::Farm),
             Job::Lumberjack => Some(BuildingType::LumberMill),
+            Job::Blacksmith => Some(BuildingType::Blacksmith),
             Job::Unemployed => None,
+            Job::Soldier => None,
         };
         villager.work_position = wanted_building
             .and_then(|wanted| {
@@ -213,6 +229,8 @@ pub fn update_villager_colors(
             Job::Unemployed => assets.unemployed.clone(),
             Job::Farmer => assets.farmer.clone(),
             Job::Lumberjack => assets.lumberjack.clone(),
+            Job::Blacksmith => assets.blacksmith.clone(),
+            Job::Soldier => assets.soldier.clone(),
         };
         if material.0 != wanted {
             material.0 = wanted;

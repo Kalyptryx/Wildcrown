@@ -14,6 +14,8 @@ pub struct Inventory {
     pub stone: u32,
     pub food: u32,
     pub gold: u32,
+    pub weapons: u32,
+    pub armor: u32,
 }
 
 impl Default for Inventory {
@@ -23,6 +25,8 @@ impl Default for Inventory {
             stone: 15,
             food: 20,
             gold: 50,
+            weapons: 0,
+            armor: 0,
         }
     }
 }

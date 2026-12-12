@@ -11,8 +11,10 @@ use bevy::{
 
 use crate::{
     inventory::{Inventory, ResourceType},
-    slots::{BuildSlot, BuildSlotState, JobBoard},
-    ui::{BuildMenu, JobBoardMenu},
+    military::PlayerCombat,
+    research::{FragmentPickup, ResearchNotice, ResearchState},
+    slots::{BuildSlot, BuildSlotState, JobBoard, ResearchTable},
+    ui::{BarracksMenu, BuildMenu, JobBoardMenu, ResearchMenu},
 };
 
 const WALK_SPEED: f32 = 5.0;
@@ -23,7 +25,7 @@ const INTERACTION_RANGE: f32 = 3.0;
 const LOOK_SENSITIVITY: f32 = 0.0025;
 
 #[derive(Component)]
-struct Player;
+pub(crate) struct Player;
 
 #[derive(Component, Default)]
 struct PlayerMotion {
@@ -45,8 +47,19 @@ pub struct TouchControls {
     interact: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InteractionHint {
+    #[default]
+    None,
+    Generic,
+    JobBoard,
+    Barracks,
+    ResearchTable,
+    Fragment,
+}
+
 #[derive(Resource, Default)]
-pub struct InteractionPrompt(pub bool, pub bool);
+pub struct InteractionPrompt(pub InteractionHint);
 
 #[derive(Clone, Copy)]
 struct ActiveTouch {
@@ -60,6 +73,7 @@ pub fn setup_player(mut commands: Commands) {
             Camera3d::default(),
             Transform::from_xyz(0.0, EYE_HEIGHT, 5.0),
             Player,
+            PlayerCombat::default(),
             PlayerMotion::default(),
             PlayerLook::default(),
         ))
@@ -78,6 +92,8 @@ pub fn collect_touch_input(
     windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<BuildMenu>,
     job_board: Res<JobBoardMenu>,
+    research_menu: Res<ResearchMenu>,
+    barracks_menu: Res<BarracksMenu>,
     mut controls: ResMut<TouchControls>,
     mut active: Local<HashMap<u64, ActiveTouch>>,
 ) {
@@ -85,7 +101,7 @@ pub fn collect_touch_input(
     controls.jump = false;
     controls.interact = false;
 
-    if menu.open || job_board.open {
+    if menu.open || job_board.open || research_menu.open || barracks_menu.open {
         active.clear();
         controls.move_axis = Vec2::ZERO;
         let _ = events.read().count();
@@ -153,11 +169,13 @@ pub fn control_player(
     controls: Res<TouchControls>,
     build_menu: Res<BuildMenu>,
     job_board: Res<JobBoardMenu>,
+    research_menu: Res<ResearchMenu>,
+    barracks_menu: Res<BarracksMenu>,
     mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
     mut players: Query<(&mut Transform, &mut PlayerMotion, &mut PlayerLook), With<Player>>,
     slots: Query<(&Transform, &BuildSlot), Without<Player>>,
 ) {
-    if build_menu.open || job_board.open {
+    if build_menu.open || job_board.open || research_menu.open || barracks_menu.open {
         return;
     }
 
@@ -227,7 +245,7 @@ pub fn control_player(
             }
         }
         next_position.x = next_position.x.clamp(-9.0, 9.0);
-        next_position.z = next_position.z.clamp(-9.0, 8.0);
+        next_position.z = next_position.z.clamp(-14.0, 8.0);
 
         let on_ground = transform.translation.y <= EYE_HEIGHT + 0.001;
         if on_ground {
@@ -251,14 +269,21 @@ fn key_axis(positive: bool, negative: bool) -> f32 {
 }
 
 pub fn interact_with_slot(
+    mut commands: Commands,
     keyboard: Res<ButtonInput<KeyCode>>,
     controls: Res<TouchControls>,
     players: Query<&Transform, With<Player>>,
     mut slots: Query<(Entity, &Transform, &mut BuildSlot)>,
     job_boards: Query<(Entity, &Transform), With<JobBoard>>,
+    research_tables: Query<(Entity, &Transform), With<ResearchTable>>,
+    fragments: Query<(Entity, &Transform, &FragmentPickup)>,
     mut inventory: ResMut<Inventory>,
+    mut research: ResMut<ResearchState>,
+    mut notice: ResMut<ResearchNotice>,
     mut menu: ResMut<BuildMenu>,
     mut job_board_menu: ResMut<JobBoardMenu>,
+    mut research_menu: ResMut<ResearchMenu>,
+    mut barracks_menu: ResMut<BarracksMenu>,
     mut prompt: ResMut<InteractionPrompt>,
     mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
@@ -267,93 +292,159 @@ pub fn interact_with_slot(
     };
     let origin = player_transform.translation;
     let direction = player_transform.forward().as_vec3();
-    let mut target: Option<(Entity, f32)> = None;
+    let mut target: Option<(InteractionTarget, f32)> = None;
 
-    for (entity, transform, _) in &mut slots {
-        let offset = transform.translation - origin;
-        let along_ray = offset.dot(direction);
-        if !(0.0..=INTERACTION_RANGE).contains(&along_ray) {
-            continue;
+    for (entity, transform, slot) in &mut slots {
+        if let Some(distance) = ray_distance(origin, direction, transform.translation) {
+            let candidate = if matches!(
+                &slot.state,
+                BuildSlotState::Built {
+                    building_type: crate::slots::BuildingType::Barracks
+                }
+            ) {
+                InteractionTarget::Barracks
+            } else {
+                InteractionTarget::Slot(entity)
+            };
+            choose_nearest(&mut target, candidate, distance);
         }
-        let distance_from_ray = (offset - direction * along_ray).length_squared();
-        if distance_from_ray <= 1.25 * 1.25
-            && target.is_none_or(|(_, closest)| along_ray < closest)
-        {
-            target = Some((entity, along_ray));
+    }
+    for (_, transform) in &job_boards {
+        if let Some(distance) = ray_distance(origin, direction, transform.translation) {
+            choose_nearest(&mut target, InteractionTarget::JobBoard, distance);
+        }
+    }
+    for (_, transform) in &research_tables {
+        if let Some(distance) = ray_distance(origin, direction, transform.translation) {
+            choose_nearest(&mut target, InteractionTarget::ResearchTable, distance);
+        }
+    }
+    for (entity, transform, _) in &fragments {
+        if let Some(distance) = ray_distance(origin, direction, transform.translation) {
+            choose_nearest(&mut target, InteractionTarget::Fragment(entity), distance);
         }
     }
 
-    let mut board_target: Option<(Entity, f32)> = None;
-    for (entity, transform) in &job_boards {
-        let offset = transform.translation - origin;
-        let along_ray = offset.dot(direction);
-        if !(0.0..=INTERACTION_RANGE).contains(&along_ray) {
-            continue;
-        }
-        let distance_from_ray = (offset - direction * along_ray).length_squared();
-        if distance_from_ray <= 1.25 * 1.25
-            && board_target.is_none_or(|(_, closest)| along_ray < closest)
-        {
-            board_target = Some((entity, along_ray));
-        }
-    }
-
-    prompt.0 = target.is_some() || board_target.is_some();
-    prompt.1 = board_target.is_some()
-        && target.is_none_or(|(_, slot_distance)| {
-            board_target.is_some_and(|(_, board_distance)| board_distance < slot_distance)
-        });
+    prompt.0 = target.map_or(InteractionHint::None, |(target, _)| match target {
+        InteractionTarget::Slot(_) => InteractionHint::Generic,
+        InteractionTarget::JobBoard => InteractionHint::JobBoard,
+        InteractionTarget::Barracks => InteractionHint::Barracks,
+        InteractionTarget::ResearchTable => InteractionHint::ResearchTable,
+        InteractionTarget::Fragment(_) => InteractionHint::Fragment,
+    });
     if menu.open
         || job_board_menu.open
+        || research_menu.open
+        || barracks_menu.open
         || !(keyboard.just_pressed(KeyCode::KeyE) || controls.interact)
     {
         return;
     }
 
-    if let Some((_, board_distance)) = board_target
-        && target.is_none_or(|(_, slot_distance)| board_distance < slot_distance)
-    {
-        job_board_menu.cursor_was_locked = cursor_query
-            .single_mut()
-            .is_ok_and(|mut cursor| {
-                let was_locked = cursor.grab_mode == CursorGrabMode::Locked;
-                cursor.grab_mode = CursorGrabMode::None;
-                cursor.visible = true;
-                was_locked
-            });
-        job_board_menu.open = true;
-        job_board_menu.just_opened = true;
-        return;
-    }
-
-    let Some((entity, _)) = target else {
+    let Some((target, _)) = target else {
         return;
     };
-    let Ok((_, _, mut slot)) = slots.get_mut(entity) else {
-        return;
-    };
-
-    match slot.state.clone() {
-        BuildSlotState::Blocked {
-            resource_type,
-            hits_remaining,
-        } => {
-            if hits_remaining > 1 {
-                slot.state = BuildSlotState::Blocked {
-                    resource_type,
-                    hits_remaining: hits_remaining - 1,
-                };
-            } else {
-                inventory.add(resource_type, 5);
-                slot.state = BuildSlotState::Empty;
+    match target {
+        InteractionTarget::JobBoard => {
+            job_board_menu.cursor_was_locked = cursor_query
+                .single_mut()
+                .is_ok_and(|mut cursor| {
+                    let was_locked = cursor.grab_mode == CursorGrabMode::Locked;
+                    cursor.grab_mode = CursorGrabMode::None;
+                    cursor.visible = true;
+                    was_locked
+                });
+            job_board_menu.open = true;
+            job_board_menu.just_opened = true;
+        }
+        InteractionTarget::ResearchTable => {
+            research_menu.cursor_was_locked = cursor_query
+                .single_mut()
+                .is_ok_and(|mut cursor| {
+                    let was_locked = cursor.grab_mode == CursorGrabMode::Locked;
+                    cursor.grab_mode = CursorGrabMode::None;
+                    cursor.visible = true;
+                    was_locked
+                });
+            research_menu.open = true;
+            research_menu.just_opened = true;
+        }
+        InteractionTarget::Barracks => {
+            barracks_menu.cursor_was_locked =
+                crate::military::release_menu_cursor(&mut cursor_query);
+            barracks_menu.open = true;
+            barracks_menu.just_opened = true;
+        }
+        InteractionTarget::Fragment(entity) => {
+            let Ok((_, _, fragment)) = fragments.get(entity) else {
+                return;
+            };
+            if let Some((collected, required)) = research.collect_shard(fragment.blueprint) {
+                notice.show(format!(
+                    "Fragment gefunden: {} ({}/{})",
+                    fragment.blueprint.label(),
+                    collected,
+                    required
+                ));
+                commands.entity(entity).despawn();
             }
         }
-        BuildSlotState::Empty => {
-            menu.open = true;
-            menu.just_opened = true;
-            menu.target = Some(entity);
-            menu.message.clear();
+        InteractionTarget::Slot(entity) => {
+            let Ok((_, _, mut slot)) = slots.get_mut(entity) else {
+                return;
+            };
+            match slot.state.clone() {
+                BuildSlotState::Blocked {
+                    resource_type,
+                    hits_remaining,
+                } => {
+                    if hits_remaining > 1 {
+                        slot.state = BuildSlotState::Blocked {
+                            resource_type,
+                            hits_remaining: hits_remaining - 1,
+                        };
+                    } else {
+                        inventory.add(resource_type, 5);
+                        slot.state = BuildSlotState::Empty;
+                    }
+                }
+                BuildSlotState::Empty => {
+                    menu.open = true;
+                    menu.just_opened = true;
+                    menu.target = Some(entity);
+                    menu.message.clear();
+                }
+                BuildSlotState::Built { .. } => {}
+            }
         }
-        BuildSlotState::Built { .. } => {}
+    }
+}
+
+#[derive(Clone, Copy)]
+enum InteractionTarget {
+    Slot(Entity),
+    JobBoard,
+    Barracks,
+    ResearchTable,
+    Fragment(Entity),
+}
+
+fn ray_distance(origin: Vec3, direction: Vec3, target: Vec3) -> Option<f32> {
+    let offset = target - origin;
+    let along_ray = offset.dot(direction);
+    if !(0.0..=INTERACTION_RANGE).contains(&along_ray) {
+        return None;
+    }
+    ((offset - direction * along_ray).length_squared() <= 1.25 * 1.25)
+        .then_some(along_ray)
+}
+
+fn choose_nearest(
+    nearest: &mut Option<(InteractionTarget, f32)>,
+    candidate: InteractionTarget,
+    distance: f32,
+) {
+    if nearest.is_none_or(|(_, closest)| distance < closest) {
+        *nearest = Some((candidate, distance));
     }
 }
